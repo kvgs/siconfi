@@ -1,0 +1,27 @@
+# Credenciais e segredos (chave do Google Cloud, senhas)
+.env
+*.key
+credentials*.json
+service-account*.json
+*-key.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Dados baixados da API (vão para o Cloud Storage, não para o Git)
+data/
+
+# dbt
+target/
+dbt_packages/
+profiles.yml
+
+# Logs (dbt, Airflow)
+logs/
+
+# Sistema
+Thumbs.db
+.DS_Store
