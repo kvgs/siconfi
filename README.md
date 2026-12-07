@@ -21,7 +21,7 @@ Orquestração com Airflow (Docker) e testes do dbt no GitHub Actions.
 | Etapa | Descrição | Status |
 |---|---|---|
 | 0 | Exploração da API | ✅ |
-| 1 | Repositório | 🔄 |
+| 1 | Repositório | ✅ |
 | 2 | Ingestão em Python | ⏳ |
 | 3 | Google Cloud (bucket, conta de serviço) | ⏳ |
 | 4 | BigQuery (bronze) | ⏳ |
