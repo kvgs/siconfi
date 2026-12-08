@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: indicadores_ente_ano
+    description: >
+      Indicadores por ente e ano, para o painel. Valores em reais correntes (sem correção pela inflação).
+      A partir de 2024 a população passa a usar a base do Censo 2022, o que distorce a comparação
+      por habitante entre 2023 e 2024.
+    columns:
+      - name: ano
+        data_tests: [not_null]
+      - name: cod_ibge
+        data_tests: [not_null]
+      - name: esfera
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['U', 'E', 'M']
+      - name: populacao
+        data_tests: [not_null]
+      - name: receita
+        description: "Receita total do ano. Inclui transferências (ex.: FPE), não só a arrecadação própria."
+      - name: despesa_saude
+        description: Despesa liquidada com saúde. Nula quando a fonte não traz o valor (lacuna conhecida).
+      - name: despesa_educacao
+        description: Despesa liquidada com educação. Nula quando a fonte não traz o valor.
+      - name: receita_por_habitante
+      - name: saude_por_habitante
+      - name: educacao_por_habitante
+      - name: pct_receita_saude
+        description: Despesa com saúde ÷ receita total. Aproximação; não é o índice constitucional.
+      - name: pct_receita_educacao
+        description: Despesa com educação ÷ receita total. Aproximação; não é o índice constitucional.

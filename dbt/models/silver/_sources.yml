@@ -1,0 +1,12 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: Dados brutos do Siconfi, carregados sem alteração (Etapa 4).
+    database: siconfi-kvgs
+    schema: bronze
+    tables:
+      - name: rreo
+        description: Linhas dos Anexos 01 e 02 do RREO do 6º bimestre, 2015 a 2025.
+      - name: entes
+        description: Cadastro de entes da API (/entes).

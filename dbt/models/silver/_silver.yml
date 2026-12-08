@@ -1,0 +1,48 @@
+version: 2
+
+models:
+  - name: entes_ano
+    description: Um registro por ente (União, estado ou município de SP) e ano, com a população.
+    columns:
+      - name: ano
+        data_tests: [not_null]
+      - name: cod_ibge
+        description: Código IBGE do ente (1 = União, 2 dígitos = estado, 7 dígitos = município).
+        data_tests: [not_null]
+      - name: esfera
+        description: U = União, E = estado, M = município. Consórcios (C) são descartados.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['U', 'E', 'M']
+      - name: populacao
+        description: População do ano, do próprio RREO. A da União é a soma dos 27 estados.
+        data_tests: [not_null]
+
+  - name: receitas
+    description: Receita total (exceto intraorçamentária) acumulada no ano, por ente.
+    columns:
+      - name: ano
+        data_tests: [not_null]
+      - name: cod_ibge
+        data_tests: [not_null]
+      - name: receita
+        description: Valor em reais (RREO Anexo 01, coluna "Até o Bimestre (c)").
+        data_tests: [not_null]
+
+  - name: despesas_saude_educacao
+    description: Despesa liquidada no ano com as funções Saúde e Educação, por ente (uma linha por função).
+    columns:
+      - name: ano
+        data_tests: [not_null]
+      - name: cod_ibge
+        data_tests: [not_null]
+      - name: funcao
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Saúde', 'Educação']
+      - name: despesa_liquidada
+        description: Valor em reais (RREO Anexo 02, coluna de liquidadas até o bimestre).
+        data_tests: [not_null]

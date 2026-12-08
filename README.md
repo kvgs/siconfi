@@ -25,7 +25,7 @@ Orquestração com Airflow (Docker) e testes do dbt no GitHub Actions.
 | 2 | Ingestão em Python | ✅ |
 | 3 | Google Cloud (bucket, conta de serviço) | ✅ |
 | 4 | BigQuery (bronze) | ✅ |
-| 5 | dbt (silver e gold, com testes) | ⏳ |
+| 5 | dbt (silver e gold, com testes) | ✅ |
 | 6 | Airflow em Docker | ⏳ |
 | 7 | GitHub Actions | ⏳ |
 | 8 | Painel no Looker Studio | ⏳ |
@@ -40,6 +40,11 @@ ingestion/          scripts Python de coleta
 bigquery/
   schemas/          schemas das tabelas bronze (tipos e descrições)
   validacao_bronze.sql  consultas de conferência da bronze
+dbt/                projeto dbt (camadas silver e gold)
+  models/silver/    dados limpos: entes_ano, receitas, despesas_saude_educacao
+  models/gold/      indicadores_ente_ano (a tabela do painel)
+  macros/           generate_schema_name (datasets chamados silver e gold)
+  tests/            testes escritos à mão
 airflow/dags/       DAGs do Airflow
 docs/               imagens e notas
 data/               dados baixados (fora do Git)
@@ -77,7 +82,8 @@ Todas as respostas vêm do **RREO** (Relatório Resumido da Execução Orçament
 | Municípios entregam o RREO **ou** o RREO Simplificado | a ingestão tenta um tipo e, se vier vazio, o outro (ver abaixo) |
 | A coluna de despesa liquidada às vezes vem só como "Até o Bimestre (d)" (RN 2015, BA 2016) | filtrar pelo final do nome: `UPPER(coluna) LIKE '%ATÉ O BIMESTRE (D)'` |
 | A API devolve relatórios de **consórcios** (esfera `C`) com o código IBGE do município-sede (3557105, de 2022 a 2025) | manter só `esfera IN ('U', 'E', 'M')`, para não somar o consórcio à prefeitura |
-| 7 relatórios municipais sem o valor liquidado de saúde (Jaú 2015, Carapicuíba 2016 e 2020, Cristais Paulista 2018, Santa Cruz da Esperança 2020, São Joaquim da Barra 2020 e 2021) | lacuna da fonte: saúde fica `NULL`, sem estimativa, e um teste do dbt avisa se surgirem novas |
+| 12 combinações município-ano sem saúde e/ou educação (lista na seção do dbt) | lacuna da fonte: o valor fica `NULL`, sem estimativa, e um teste do dbt lista as lacunas a cada execução |
+| A população de 2024 em diante usa a base do Censo 2022, bem menor que as estimativas anteriores em muitas cidades | aviso no painel: a comparação por habitante entre 2023 e 2024 fica distorcida |
 | `populacao` vem nula em ~10 mil linhas e o `valor` vem ora inteiro, ora decimal | schema explícito (`valor` como `NUMERIC`); tratamento na silver |
 
 ## Ingestão (Etapa 2)
@@ -162,11 +168,65 @@ As consultas estão em `bigquery/validacao_bronze.sql`.
 
 - O total de linhas bate com os arquivos enviados (7.115.994).
 - O filtro de **receita** encontra todos os entes que têm Anexo 01, em todos os anos e esferas.
-- O filtro de **saúde** encontra todos os estados e a União em todos os anos, depois do ajuste no nome da coluna. Nos municípios, só os 7 casos de lacuna da fonte ficam de fora.
+- O filtro de **saúde** encontra todos os estados e a União em todos os anos, depois do ajuste no nome da coluna. Nos municípios, ficam de fora só as lacunas da fonte (ver Etapa 5).
 
 ### Prévia: receita por habitante dos estados em 2024
 
 Acre, Roraima e Amapá lideram, com cerca de R$ 13,5 mil por habitante. São Paulo, com a maior receita absoluta (R$ 354 bilhões), fica em 10º. A receita do RREO inclui as **transferências da União** (como o FPE, que favorece estados menos populosos), por isso o painel fala em "receita por habitante", e não em "arrecadação". Separar receita própria de transferências é um candidato a indicador na camada gold.
+
+## dbt (Etapa 5)
+
+Projeto em `dbt/`, com dbt Core 1.12 e o adaptador BigQuery. A conexão (`profiles.yml`) fica fora do repositório, em `~/.dbt/`. Ela usa a conta de serviço via `GOOGLE_APPLICATION_CREDENTIALS` e tem uma trava de custo, `maximum_bytes_billed` de 5 GB por consulta.
+
+```
+bronze.rreo ─┬─► silver.receitas ────────────────┐
+             ├─► silver.despesas_saude_educacao ─┼─► gold.indicadores_ente_ano
+bronze.entes ┴─► silver.entes_ano ───────────────┘
+```
+
+### Silver: as regras da exploração aplicadas
+
+| Modelo | Linhas | Regras |
+|---|---|---|
+| `entes_ano` | 7,2 mil | um registro por ente e ano; população do RREO; **população da União = soma dos 27 estados**; nome, região e capital do cadastro com `TRIM` |
+| `receitas` | 7,2 mil | Anexo 01, `ReceitasExcetoIntraOrcamentarias`, coluna "Até o Bimestre (c)" |
+| `despesas_saude_educacao` | 14,4 mil | Anexo 02, `RREO2TotalDespesas`, funções Saúde e Educação, coluna `LIKE '%ATÉ O BIMESTRE (D)'` |
+
+Todos descartam a esfera `C` (consórcios).
+
+### Gold: `indicadores_ente_ano`
+
+Uma linha por ente e ano: população, receita, despesa com saúde e com educação, e os indicadores `receita_por_habitante`, `saude_por_habitante`, `educacao_por_habitante`, `pct_receita_saude` e `pct_receita_educacao`. As despesas, que na silver ficam em linhas, viram colunas (*pivot*). O `left join` a partir de `entes_ano` mantém todo ente e ano, mesmo quando falta algum valor.
+
+Cuidados de interpretação:
+- **Valores correntes**, sem correção pela inflação.
+- O **percentual da receita** é uma aproximação. Não é o índice constitucional de saúde e educação, que usa outra base de cálculo.
+- **Mudança de base da população em 2024:** em Jaú, a população passa de 153.463 (2023) para 132.351 (2024). O gasto com saúde subiu 23%, mas o gasto por habitante "subiu" 43%. Para comparar 2023 com 2024, vale olhar os valores totais.
+
+### Testes
+
+`dbt build` constrói cada camada e só segue para a próxima se os testes passarem: **23 testes passam e 1 aviso**.
+
+| Teste | Gravidade | Protege contra |
+|---|---|---|
+| `not_null` em chaves, população e receita | erro | nulos somados em silêncio (ex.: a soma dos estados ficaria menor) |
+| `accepted_values` em `esfera` (U, E, M) e `funcao` | erro | consórcios ou outras funções entrando nos números |
+| `um_registro_por_ente_ano` | erro | duplicatas que dobrariam valores |
+| `vinte_e_sete_estados_por_ano` | erro | estado faltando em algum ano |
+| `uniao_e_estados_completos` | erro | quebra nos filtros, como o nome curto da coluna em RN 2015 e BA 2016 |
+| `municipios_sem_saude_ou_educacao` | aviso | lista as lacunas da fonte, para que lacunas novas não passem despercebidas |
+
+As 12 lacunas atuais, todas da fonte:
+
+| Situação | Casos | Saúde | Educação |
+|---|---|---|---|
+| Entregou o Anexo 01, mas não o Anexo 02 | Itaí, Presidente Epitácio e Socorro (2015); Arapeí e Santo Anastácio (2016) | vazia | vazia |
+| Anexo 02 incompleto ou sem a coluna de liquidadas | Jaú 2015, Carapicuíba 2016 e 2020, Cristais Paulista 2018, Santa Cruz da Esperança 2020 | vazia | vazia |
+| Anexo 02 sem a função Saúde | São Joaquim da Barra 2020 e 2021 | vazia | presente |
+
+### dbt State desativado
+
+A instalação inicial trouxe por engano uma versão beta do dbt, que incluía o pacote `dbt-state`. Esse pacote liga um serviço em nuvem da dbt Labs, que exige conta e pode ser cobrado, e ele pula modelos que considera inalterados. O pacote foi removido, e o projeto roda só com o BigQuery. As versões estáveis estão fixadas no `requirements.txt`.
 
 ## Como executar
 
@@ -188,6 +248,10 @@ python ingestion/upload.py           # envia data/raw ao bucket
 bq --location=us-central1 mk --dataset siconfi-kvgs:bronze
 bq load --source_format=NEWLINE_DELIMITED_JSON siconfi-kvgs:bronze.entes gs://siconfi-kvgs-raw/entes/data.ndjson.gz bigquery/schemas/entes.json
 bq load --source_format=NEWLINE_DELIMITED_JSON --clustering_fields=exercicio,anexo,cod_ibge siconfi-kvgs:bronze.rreo "gs://siconfi-kvgs-raw/rreo/*" bigquery/schemas/rreo.json
+
+# dbt: silver, gold e testes (requer ~/.dbt/profiles.yml com o profile "siconfi")
+dbt debug --project-dir dbt
+dbt build --project-dir dbt
 ```
 
 As próximas etapas serão documentadas ao serem concluídas.
