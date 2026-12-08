@@ -1,0 +1,11 @@
+[
+  {"name": "cod_ibge", "type": "INT64", "mode": "NULLABLE", "description": "Código IBGE do ente"},
+  {"name": "ente", "type": "STRING", "mode": "NULLABLE", "description": "Nome do ente"},
+  {"name": "capital", "type": "STRING", "mode": "NULLABLE", "description": "1 = capital, 0 = não (vem com espaços)"},
+  {"name": "regiao", "type": "STRING", "mode": "NULLABLE", "description": "Região geográfica"},
+  {"name": "uf", "type": "STRING", "mode": "NULLABLE", "description": "Sigla da UF"},
+  {"name": "esfera", "type": "STRING", "mode": "NULLABLE", "description": "Esfera de governo"},
+  {"name": "exercicio", "type": "INT64", "mode": "NULLABLE", "description": "Ano de referência do cadastro"},
+  {"name": "populacao", "type": "INT64", "mode": "NULLABLE", "description": "População no ano de referência do cadastro"},
+  {"name": "cnpj", "type": "STRING", "mode": "NULLABLE", "description": "CNPJ do ente"}
+]

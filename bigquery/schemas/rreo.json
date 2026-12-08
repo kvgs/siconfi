@@ -1,0 +1,17 @@
+[
+  {"name": "exercicio", "type": "INT64", "mode": "NULLABLE", "description": "Ano do relatório"},
+  {"name": "demonstrativo", "type": "STRING", "mode": "NULLABLE", "description": "RREO ou RREO Simplificado"},
+  {"name": "periodo", "type": "INT64", "mode": "NULLABLE", "description": "Bimestre (6 = acumulado do ano)"},
+  {"name": "periodicidade", "type": "STRING", "mode": "NULLABLE", "description": "B = bimestral"},
+  {"name": "instituicao", "type": "STRING", "mode": "NULLABLE", "description": "Órgão que entregou o relatório"},
+  {"name": "cod_ibge", "type": "INT64", "mode": "NULLABLE", "description": "Código IBGE do ente"},
+  {"name": "uf", "type": "STRING", "mode": "NULLABLE", "description": "Sigla da UF"},
+  {"name": "populacao", "type": "INT64", "mode": "NULLABLE", "description": "População do ente no ano"},
+  {"name": "anexo", "type": "STRING", "mode": "NULLABLE", "description": "Anexo do RREO (ex.: RREO-Anexo 01)"},
+  {"name": "esfera", "type": "STRING", "mode": "NULLABLE", "description": "U = União, E = estado, M = município"},
+  {"name": "rotulo", "type": "STRING", "mode": "NULLABLE", "description": "Título do quadro dentro do anexo"},
+  {"name": "coluna", "type": "STRING", "mode": "NULLABLE", "description": "Coluna do quadro (ex.: Até o Bimestre (c))"},
+  {"name": "cod_conta", "type": "STRING", "mode": "NULLABLE", "description": "Código da linha (conta) do quadro"},
+  {"name": "conta", "type": "STRING", "mode": "NULLABLE", "description": "Descrição da linha (conta)"},
+  {"name": "valor", "type": "NUMERIC", "mode": "NULLABLE", "description": "Valor em reais"}
+]

@@ -24,7 +24,7 @@ Orquestração com Airflow (Docker) e testes do dbt no GitHub Actions.
 | 1 | Repositório | ✅ |
 | 2 | Ingestão em Python | ✅ |
 | 3 | Google Cloud (bucket, conta de serviço) | ✅ |
-| 4 | BigQuery (bronze) | ⏳ |
+| 4 | BigQuery (bronze) | ✅ |
 | 5 | dbt (silver e gold, com testes) | ⏳ |
 | 6 | Airflow em Docker | ⏳ |
 | 7 | GitHub Actions | ⏳ |
@@ -37,6 +37,9 @@ ingestion/          scripts Python de coleta
   siconfi_api.py    cliente da API (sessão HTTP, limite de 1 req/s, paginação)
   ingest.py         baixa o RREO do escopo e salva o JSON bruto
   upload.py         converte para NDJSON compactado e envia ao Cloud Storage
+bigquery/
+  schemas/          schemas das tabelas bronze (tipos e descrições)
+  validacao_bronze.sql  consultas de conferência da bronze
 airflow/dags/       DAGs do Airflow
 docs/               imagens e notas
 data/               dados baixados (fora do Git)
@@ -56,8 +59,8 @@ Todas as respostas vêm do **RREO** (Relatório Resumido da Execução Orçament
 
 | Pergunta | Anexo | Filtro |
 |---|---|---|
-| Arrecadação | Anexo 01 | `cod_conta = ReceitasExcetoIntraOrcamentarias`, coluna "Até o Bimestre (c)" |
-| Saúde e educação | Anexo 02 (despesa por função) | `cod_conta = RREO2TotalDespesas`, coluna "DESPESAS LIQUIDADAS ATÉ O BIMESTRE (d)", `conta` = Saúde / Educação |
+| Receita | Anexo 01 | `cod_conta = ReceitasExcetoIntraOrcamentarias`, coluna "Até o Bimestre (c)" |
+| Saúde e educação | Anexo 02 (despesa por função) | `cod_conta = RREO2TotalDespesas`, coluna de liquidadas, terminada em "Até o Bimestre (d)", `conta` = Saúde / Educação |
 | Por habitante | campo `populacao` do próprio RREO | população do ano de cada relatório |
 
 **Por que despesa liquidada:** a liquidação acontece quando o serviço foi entregue. O valor empenhado ainda pode ser cancelado, então a liquidada mostra melhor o que foi de fato gasto.
@@ -72,6 +75,10 @@ Todas as respostas vêm do **RREO** (Relatório Resumido da Execução Orçament
 | Função e subfunção usam o mesmo `cod_conta` | separar na camada silver |
 | Textos com espaços sobrando (ex.: `capital = "0  "`) | `TRIM` na camada silver |
 | Municípios entregam o RREO **ou** o RREO Simplificado | a ingestão tenta um tipo e, se vier vazio, o outro (ver abaixo) |
+| A coluna de despesa liquidada às vezes vem só como "Até o Bimestre (d)" (RN 2015, BA 2016) | filtrar pelo final do nome: `UPPER(coluna) LIKE '%ATÉ O BIMESTRE (D)'` |
+| A API devolve relatórios de **consórcios** (esfera `C`) com o código IBGE do município-sede (3557105, de 2022 a 2025) | manter só `esfera IN ('U', 'E', 'M')`, para não somar o consórcio à prefeitura |
+| 7 relatórios municipais sem o valor liquidado de saúde (Jaú 2015, Carapicuíba 2016 e 2020, Cristais Paulista 2018, Santa Cruz da Esperança 2020, São Joaquim da Barra 2020 e 2021) | lacuna da fonte: saúde fica `NULL`, sem estimativa, e um teste do dbt avisa se surgirem novas |
+| `populacao` vem nula em ~10 mil linhas e o `valor` vem ora inteiro, ora decimal | schema explícito (`valor` como `NUMERIC`); tratamento na silver |
 
 ## Ingestão (Etapa 2)
 
@@ -136,6 +143,31 @@ gs://siconfi-kvgs-raw/rreo/ano=2025/anexo=02/data.ndjson.gz
 - **Poucos arquivos grandes** em vez de milhares de pequenos: cada envio conta como uma operação no Cloud Storage, e o nível gratuito permite 5 mil por mês.
 - **gzip** reduz o volume em cerca de 30 vezes.
 
+## BigQuery (Etapa 4)
+
+Dataset `siconfi-kvgs.bronze`, em `us-central1` (a mesma região do bucket, condição para carregar dados dele).
+
+| Tabela | Linhas | Origem |
+|---|---|---|
+| `bronze.entes` | 5.598 | `gs://siconfi-kvgs-raw/entes/` |
+| `bronze.rreo` | 7.115.994 | `gs://siconfi-kvgs-raw/rreo/*` (22 arquivos, carga em 16 s) |
+
+- **Schema explícito** (`bigquery/schemas/`), com descrição de cada coluna: o `valor` vem às vezes como inteiro e às vezes como decimal, e a detecção automática poderia errar o tipo. `NUMERIC` é o tipo exato para dinheiro.
+- **Sem particionamento pelo caminho** (`ano=/anexo=`): os registros já têm uma coluna `anexo`, e o BigQuery não aceita duas colunas com o mesmo nome. O ano e o anexo já vêm em cada linha.
+- **Clustering** por `exercicio`, `anexo` e `cod_ibge`: as consultas que filtram por esses campos leem menos dados.
+
+### Conferências
+
+As consultas estão em `bigquery/validacao_bronze.sql`.
+
+- O total de linhas bate com os arquivos enviados (7.115.994).
+- O filtro de **receita** encontra todos os entes que têm Anexo 01, em todos os anos e esferas.
+- O filtro de **saúde** encontra todos os estados e a União em todos os anos, depois do ajuste no nome da coluna. Nos municípios, só os 7 casos de lacuna da fonte ficam de fora.
+
+### Prévia: receita por habitante dos estados em 2024
+
+Acre, Roraima e Amapá lideram, com cerca de R$ 13,5 mil por habitante. São Paulo, com a maior receita absoluta (R$ 354 bilhões), fica em 10º. A receita do RREO inclui as **transferências da União** (como o FPE, que favorece estados menos populosos), por isso o painel fala em "receita por habitante", e não em "arrecadação". Separar receita própria de transferências é um candidato a indicador na camada gold.
+
 ## Como executar
 
 Requer Python 3.12.
@@ -151,6 +183,11 @@ python ingestion/ingest.py           # escopo completo (algumas horas)
 # Google Cloud: chave da conta de serviço fora do repositório
 $env:GOOGLE_APPLICATION_CREDENTIALS = "$HOME\.gcp\siconfi-pipeline.json"
 python ingestion/upload.py           # envia data/raw ao bucket
+
+# BigQuery: camada bronze
+bq --location=us-central1 mk --dataset siconfi-kvgs:bronze
+bq load --source_format=NEWLINE_DELIMITED_JSON siconfi-kvgs:bronze.entes gs://siconfi-kvgs-raw/entes/data.ndjson.gz bigquery/schemas/entes.json
+bq load --source_format=NEWLINE_DELIMITED_JSON --clustering_fields=exercicio,anexo,cod_ibge siconfi-kvgs:bronze.rreo "gs://siconfi-kvgs-raw/rreo/*" bigquery/schemas/rreo.json
 ```
 
 As próximas etapas serão documentadas ao serem concluídas.
