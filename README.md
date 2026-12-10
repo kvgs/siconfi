@@ -22,7 +22,7 @@ API Siconfi → Python → Cloud Storage (bruto) → BigQuery → dbt (bronze, s
 
 O IPCA (IBGE) entra como *seed* do dbt para corrigir os valores pela inflação.
 
-Testes do dbt no GitHub Actions, a cada pull request. Orquestração com Airflow (Docker).
+Testes do dbt no GitHub Actions, a cada pull request. Orquestração mensal com Airflow 3 (Docker).
 
 ## Status
 
@@ -34,7 +34,7 @@ Testes do dbt no GitHub Actions, a cada pull request. Orquestração com Airflow
 | 3 | Google Cloud (bucket, conta de serviço) | ✅ |
 | 4 | BigQuery (bronze) | ✅ |
 | 5 | dbt (silver e gold, com testes) | ✅ |
-| 6 | Airflow em Docker | ⏳ |
+| 6 | Airflow em Docker | ✅ |
 | 7 | GitHub Actions | ✅ |
 | 8 | Painel no Data Studio | ✅ |
 
@@ -46,6 +46,7 @@ ingestion/          scripts Python de coleta
   ingest.py         baixa o RREO do escopo e salva o JSON bruto
   upload.py         converte para NDJSON compactado e envia ao Cloud Storage
   ipca.py           baixa o IPCA do IBGE e grava a média anual como seed do dbt
+  load_bronze.py    carrega a bronze no BigQuery a partir do bucket
 bigquery/
   schemas/          schemas das tabelas bronze (tipos e descrições)
   validacao_bronze.sql  consultas de conferência da bronze
@@ -56,7 +57,12 @@ dbt/                projeto dbt (camadas silver e gold)
   seeds/            ipca_anual.csv (índice médio de cada ano)
   macros/           generate_schema_name (datasets chamados silver e gold)
   tests/            testes escritos à mão
-airflow/dags/       DAGs do Airflow
+airflow/            orquestração (Airflow 3 em Docker)
+  Dockerfile        imagem com as bibliotecas da ingestão e o dbt
+  docker-compose.yml  postgres, api-server, scheduler, dag-processor
+  dags/             siconfi_pipeline (mensal) e verifica_ambiente (teste)
+  dbt_profiles/     conexão do dbt de produção (sem segredo)
+  .env.example      modelo das configurações locais (o .env fica fora do Git)
 .github/workflows/  dbt.yml: CI do dbt
 docs/               imagens (print do painel)
 data/               dados baixados (fora do Git)
@@ -282,6 +288,39 @@ As 12 lacunas atuais, todas da fonte:
 
 A instalação inicial trouxe por engano uma versão beta do dbt, que incluía o pacote `dbt-state`. Esse pacote liga um serviço em nuvem da dbt Labs, que exige conta e pode ser cobrado, e ele pula modelos que considera inalterados. O pacote foi removido, e o projeto roda só com o BigQuery. As versões estáveis estão fixadas no `requirements.txt`.
 
+## Orquestração com Airflow (Etapa 6)
+
+O pipeline roda sozinho, todo **dia 5 de cada mês, às 6h**, no Airflow 3.4 em Docker:
+
+```
+ingestao ─► upload ─► carga_bronze ─┐
+                                    ├─► dbt_build
+ipca ───────────────────────────────┘
+```
+
+| Tarefa | O que faz |
+|---|---|
+| `ingestao` | `ingest.py --revisar-vazios 2`: baixa só o que é novo, até o último ano completo, e pede de novo os relatórios vazios dos dois últimos anos (entregas atrasadas) |
+| `upload` | junta os JSON em NDJSON compactado e envia ao bucket |
+| `carga_bronze` | `load_bronze.py`: substitui as tabelas da bronze pelo conteúdo do bucket (`WRITE_TRUNCATE`), então rodar de novo não duplica nada |
+| `ipca` | atualiza o seed, só com anos de 12 meses publicados |
+| `dbt_build` | refaz silver e gold e roda os testes (target `prod`) |
+
+**Por que mensal:** o RREO do 6º bimestre de um ano sai até o fim de janeiro do ano seguinte, e há entes que entregam com atraso. Em 2027, o pipeline passa a baixar 2026 sozinho, porque os anos são calculados a partir da data atual.
+
+| Decisão | Por quê |
+|---|---|
+| LocalExecutor, 4 serviços | a configuração oficial usa Celery, Redis e workers, pesada demais para um notebook. Aqui as tarefas rodam no próprio scheduler |
+| dbt num ambiente Python separado dentro da imagem | as dependências do dbt e do Airflow não entram em conflito |
+| Chave do Google montada só como leitura (`:ro`) | ela não entra na imagem nem no Git; o caminho fica no `airflow/.env` |
+| Interface só em `127.0.0.1:8080` | ninguém da rede local acessa |
+| 2 novas tentativas, com 10 min de intervalo | falha de rede ou API fora do ar costuma passar sozinha |
+| `dbt_build` sem novas tentativas | teste reprovado não se resolve tentando de novo |
+| `catchup=False` e `max_active_runs=1` | não recupera meses passados e nunca roda duas vezes ao mesmo tempo |
+| Ano incompleto do IPCA fica de fora | se o pipeline rodar antes de sair o índice de dezembro, o teste `ipca_cobre_todos_os_anos` falha e avisa, em vez de corrigir com uma média de 11 meses |
+
+Primeira execução agendada (5/12/2026): as 5 tarefas passaram, em 11 minutos.
+
 ## Integração contínua (Etapa 7)
 
 A cada pull request, e a cada mudança em `dbt/` na `main`, o GitHub Actions roda o `dbt build` completo no BigQuery: modelos e testes. Um ❌ **bloqueia o merge**.
@@ -341,7 +380,7 @@ python ingestion/ingest.py           # escopo completo (algumas horas)
 $env:GOOGLE_APPLICATION_CREDENTIALS = "$HOME\.gcp\siconfi-pipeline.json"
 python ingestion/upload.py           # envia data/raw ao bucket
 
-# BigQuery: camada bronze
+# BigQuery: camada bronze (ou: python ingestion/load_bronze.py, que substitui as tabelas)
 bq --location=us-central1 mk --dataset siconfi-kvgs:bronze
 bq load --source_format=NEWLINE_DELIMITED_JSON siconfi-kvgs:bronze.entes gs://siconfi-kvgs-raw/entes/data.ndjson.gz bigquery/schemas/entes.json
 bq load --source_format=NEWLINE_DELIMITED_JSON --clustering_fields=exercicio,anexo,cod_ibge siconfi-kvgs:bronze.rreo "gs://siconfi-kvgs-raw/rreo/*" bigquery/schemas/rreo.json
@@ -357,4 +396,11 @@ dbt build --project-dir dbt
 dbt build --project-dir dbt --profiles-dir dbt/ci
 ```
 
-As próximas etapas serão documentadas ao serem concluídas.
+### Airflow (requer Docker Desktop)
+
+```powershell
+cd airflow
+copy .env.example .env      # preencha: caminho da chave, senha da interface, FERNET_KEY e JWT_SECRET
+docker compose up -d --build
+# interface em http://localhost:8080; para desligar: docker compose down
+```

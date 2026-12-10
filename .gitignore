@@ -17,12 +17,17 @@ data/
 # dbt
 target/
 dbt_packages/
+.user.yml
 profiles.yml
 # exceção: o profile do CI não tem segredo (credencial temporária via WIF)
 !dbt/ci/profiles.yml
+!airflow/dbt_profiles/profiles.yml
 
 # Logs (dbt, Airflow)
 logs/
+
+# Editor
+.vscode/
 
 # Sistema
 Thumbs.db

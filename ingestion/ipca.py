@@ -7,13 +7,14 @@ Os valores do RREO são fluxos do ano inteiro (receita e despesa acumuladas de j
 dezembro), então a correção usa a média dos 12 índices mensais de cada ano.
 """
 import csv
+from datetime import date
 from pathlib import Path
 
 import requests
 
 URL = "https://apisidra.ibge.gov.br/values/t/1737/n1/all/v/2266/p/{inicio}01-{fim}12"
 PRIMEIRO_ANO = 2015
-ULTIMO_ANO = 2025
+ULTIMO_ANO = date.today().year - 1  # o último ano completo, o mesmo da ingestão
 SEED_PATH = Path("dbt/seeds/ipca_anual.csv")
 
 
@@ -37,6 +38,11 @@ def main():
         writer.writerow(["ano", "indice_medio", "meses"])
         for ano in sorted(por_ano):
             indices = por_ano[ano]
+            if len(indices) < 12:
+                # Ex.: rodando no início de janeiro, o IPCA de dezembro ainda não saiu.
+                # O ano fica de fora, e o teste ipca_cobre_todos_os_anos do dbt avisa.
+                print(f"{ano}: só {len(indices)} meses publicados, ano ignorado por enquanto")
+                continue
             writer.writerow([ano, round(sum(indices) / len(indices), 4), len(indices)])
             print(f"{ano}: média de {len(indices)} meses = {sum(indices) / len(indices):.2f}")
 

@@ -1,0 +1,16 @@
+# Conexão do dbt quando roda dentro do Airflow (produção: datasets silver e gold).
+# Sem segredo: method oauth usa a credencial do ambiente (GOOGLE_APPLICATION_CREDENTIALS,
+# a chave montada só como leitura no container).
+siconfi:
+  target: prod
+  outputs:
+    prod:
+      type: bigquery
+      method: oauth
+      project: siconfi-kvgs
+      dataset: silver
+      location: us-central1
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 300
+      maximum_bytes_billed: 5000000000  # trava de custo: 5 GB por consulta
