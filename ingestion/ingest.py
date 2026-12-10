@@ -1,5 +1,6 @@
 import argparse
 import json
+from datetime import date
 from pathlib import Path
 
 import requests
@@ -9,7 +10,8 @@ from siconfi_api import get_all
 RAW_DIR = Path("data/raw")
 ANEXOS = ["RREO-Anexo 01", "RREO-Anexo 02"]
 TIPOS = ["RREO", "RREO Simplificado"]
-ANOS = list(range(2015, 2026))  # 2015 a 2025
+# De 2015 até o último ano completo: em 2027, o pipeline passa a baixar 2026 sozinho.
+ANOS = list(range(2015, date.today().year))
 
 
 def save_json(data, path):
@@ -72,8 +74,25 @@ def rreo_path(cod_ibge, ano, anexo):
     return RAW_DIR / "rreo" / f"ano={ano}" / f"anexo={numero_anexo}" / f"{cod_ibge}.json"
 
 
-def run(entes, anos):
-    """Baixa o RREO de cada ente, ano e anexo. Pula o que já está em disco."""
+def deve_pular(path, ano, ano_minimo_revisar):
+    """Pula o que já está em disco, exceto os vazios ([]) dos anos recentes.
+
+    Um vazio significa "ainda não entregou". Nos anos recentes, o ente pode entregar
+    com atraso, então o arquivo vazio é pedido de novo.
+    """
+    if not path.exists():
+        return False
+    if ano >= ano_minimo_revisar and path.stat().st_size <= 2:  # o arquivo contém só "[]"
+        return False
+    return True
+
+
+def run(entes, anos, revisar_vazios=0):
+    """Baixa o RREO de cada ente, ano e anexo. Pula o que já está em disco.
+
+    revisar_vazios: quantos dos últimos anos têm os arquivos vazios pedidos de novo.
+    """
+    ano_minimo_revisar = max(anos) - revisar_vazios + 1 if revisar_vazios else max(anos) + 1
     resumo = {"RREO": 0, "RREO Simplificado": 0, "vazio": 0, "pulado": 0, "erro": 0}
     total = len(entes) * len(anos) * len(ANEXOS)
     n = 0
@@ -83,7 +102,7 @@ def run(entes, anos):
             for anexo in ANEXOS:
                 n += 1
                 path = rreo_path(ente["cod_ibge"], ano, anexo)
-                if path.exists():
+                if deve_pular(path, ano, ano_minimo_revisar):
                     resumo["pulado"] += 1
                     continue
                 try:
@@ -103,6 +122,10 @@ def run(entes, anos):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Baixa o RREO do Siconfi para o escopo do projeto.")
     parser.add_argument("--teste", action="store_true", help="roda só 3 entes e 2 anos")
+    parser.add_argument(
+        "--revisar-vazios", type=int, default=0, metavar="N",
+        help="pede de novo os relatórios vazios dos últimos N anos (entregas atrasadas)",
+    )
     args = parser.parse_args()
 
     uniao, estados, municipios_sp = get_scope(load_entes())
@@ -113,5 +136,5 @@ if __name__ == "__main__":
         escopo = escopo[:3]
         anos = [2015, 2025]
 
-    resumo = run(escopo, anos)
+    resumo = run(escopo, anos, args.revisar_vazios)
     print("Resumo:", resumo)
