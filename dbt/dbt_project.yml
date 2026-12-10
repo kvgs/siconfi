@@ -3,6 +3,7 @@ version: "1.0.0"
 profile: siconfi
 
 model-paths: ["models"]
+seed-paths: ["seeds"]
 macro-paths: ["macros"]
 test-paths: ["tests"]
 target-path: "target"
@@ -16,3 +17,12 @@ models:
     gold:
       +schema: gold
       +materialized: table
+
+seeds:
+  siconfi:
+    +schema: silver
+    ipca_anual:
+      +column_types:
+        ano: int64
+        indice_medio: float64
+        meses: int64

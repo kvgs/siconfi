@@ -24,7 +24,14 @@ cadastro as (
     select
         cod_ibge,
         trim(ente) as nome,
-        trim(regiao) as regiao,
+        case trim(regiao)
+            when 'NO' then 'Norte'
+            when 'NE' then 'Nordeste'
+            when 'SE' then 'Sudeste'
+            when 'SU' then 'Sul'
+            when 'CO' then 'Centro-Oeste'
+            when 'BR' then 'Brasil'
+        end as regiao,
         trim(capital) = '1' as capital
     from {{ source('bronze', 'entes') }}
 )

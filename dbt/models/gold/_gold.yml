@@ -3,11 +3,14 @@ version: 2
 models:
   - name: indicadores_ente_ano
     description: >
-      Indicadores por ente e ano, para o painel. Valores em reais correntes (sem correção pela inflação).
-      A partir de 2024 a população passa a usar a base do Censo 2022, o que distorce a comparação
+      Indicadores por ente e ano, para o painel. Valores nominais e, nas colunas _real, a preços
+      do último ano da série (IPCA). Valores suspeitos são mantidos e marcados. A partir de 2024 a população passa a usar a base do Censo 2022, o que distorce a comparação
       por habitante entre 2023 e 2024.
     columns:
       - name: ano
+        data_tests: [not_null]
+      - name: data_ano
+        description: O ano como data (1º de janeiro), para gráficos de linha do tempo no painel.
         data_tests: [not_null]
       - name: cod_ibge
         data_tests: [not_null]
@@ -31,3 +34,42 @@ models:
         description: Despesa com saúde ÷ receita total. Aproximação; não é o índice constitucional.
       - name: pct_receita_educacao
         description: Despesa com educação ÷ receita total. Aproximação; não é o índice constitucional.
+      - name: uf_iso
+        description: "Código da UF no padrão ISO 3166-2 (ex.: BR-SP), para mapas. Nulo para a União."
+      - name: regiao
+        description: Região por extenso (Norte, Nordeste, Sudeste, Sul, Centro-Oeste; Brasil para a União).
+      - name: receita_real
+        description: Receita a preços do último ano da série (corrigida pelo IPCA médio anual).
+      - name: receita_por_habitante_real
+        description: Receita por habitante a preços do último ano da série.
+        data_tests: [not_null]
+      - name: saude_por_habitante_real
+        description: Saúde por habitante a preços do último ano da série.
+      - name: educacao_por_habitante_real
+        description: Educação por habitante a preços do último ano da série.
+      - name: receita_suspeita
+        description: >
+          Verdadeiro quando a receita por habitante (real) está mais de 3 vezes acima ou abaixo da
+          mediana do próprio ente na série: provável erro na fonte. O valor é mantido.
+        data_tests: [not_null]
+      - name: saude_suspeita
+        description: Mesma regra, para a despesa com saúde.
+        data_tests: [not_null]
+      - name: educacao_suspeita
+        description: Mesma regra, para a despesa com educação.
+        data_tests: [not_null]
+
+  - name: referencias_ano
+    description: >
+      Referências por ano para comparação: Brasil (soma dos 27 estados), cada região e o conjunto
+      dos municípios de SP. Indicadores ponderados (soma dos valores ÷ soma das populações).
+    columns:
+      - name: nivel
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['Brasil', 'Região', 'Municípios de SP']
+      - name: grupo
+        data_tests: [not_null]
+      - name: receita_por_habitante
+        data_tests: [not_null]

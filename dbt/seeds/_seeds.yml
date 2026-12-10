@@ -1,0 +1,19 @@
+version: 2
+
+seeds:
+  - name: ipca_anual
+    description: >
+      IPCA (IBGE, SIDRA tabela 1737, variável 2266): média dos 12 números-índice mensais de cada ano.
+      Gerado por ingestion/ipca.py.
+    columns:
+      - name: ano
+        data_tests: [not_null, unique]
+      - name: indice_medio
+        data_tests: [not_null]
+      - name: meses
+        description: Quantidade de meses na média (deve ser 12).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [12]
+                quote: false
