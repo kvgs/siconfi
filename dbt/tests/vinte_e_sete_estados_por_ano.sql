@@ -4,4 +4,4 @@ select ano, count(*) as estados
 from {{ ref('indicadores_ente_ano') }}
 where esfera = 'E'
 group by ano
-having count(*) != 27
+having count(*) != 28
