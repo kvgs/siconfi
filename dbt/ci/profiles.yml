@@ -1,0 +1,17 @@
+# Conexão usada no GitHub Actions. Não tem segredo nenhum:
+# a credencial é temporária, criada a cada execução pelo Workload Identity Federation
+# (ação google-github-actions/auth), e o dbt a encontra sozinho (method: oauth).
+# O profile de desenvolvimento fica fora do repositório, em ~/.dbt/profiles.yml.
+siconfi:
+  target: ci
+  outputs:
+    ci:
+      type: bigquery
+      method: oauth
+      project: siconfi-kvgs
+      dataset: ci_silver
+      location: us-central1
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 300
+      maximum_bytes_billed: 5000000000  # trava de custo: 5 GB por consulta

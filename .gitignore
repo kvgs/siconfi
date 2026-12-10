@@ -18,6 +18,8 @@ data/
 target/
 dbt_packages/
 profiles.yml
+# exceção: o profile do CI não tem segredo (credencial temporária via WIF)
+!dbt/ci/profiles.yml
 
 # Logs (dbt, Airflow)
 logs/

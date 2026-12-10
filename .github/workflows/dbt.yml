@@ -1,0 +1,52 @@
+# Roda o dbt build (modelos + testes) no BigQuery a cada mudança no projeto dbt.
+# Grava em ci_silver / ci_gold: nunca toca nas tabelas que o painel lê.
+# Autenticação sem chave: Workload Identity Federation (credencial temporária).
+name: dbt
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dbt/**"
+      - "requirements.txt"
+      - ".github/workflows/dbt.yml"
+  pull_request:
+    paths:
+      - "dbt/**"
+      - "requirements.txt"
+      - ".github/workflows/dbt.yml"
+  workflow_dispatch: # botão "Run workflow" para rodar à mão
+
+permissions:
+  contents: read  # ler o código
+  id-token: write # pedir ao GitHub o "crachá" (token OIDC) que o Google confere
+
+concurrency: # dois pushes seguidos: cancela o build antigo
+  group: dbt-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dbt-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Autenticar no Google Cloud (WIF, sem chave)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/1004592945538/locations/global/workloadIdentityPools/github/providers/github-provider
+          service_account: siconfi-ci@siconfi-kvgs.iam.gserviceaccount.com
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: dbt build (target ci)
+        run: dbt build --project-dir dbt --profiles-dir dbt/ci
