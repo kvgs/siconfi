@@ -1,5 +1,7 @@
 # Finanças públicas do Brasil com dados do Siconfi
 
+[![dbt](https://github.com/kvgs/siconfi/actions/workflows/dbt.yml/badge.svg)](https://github.com/kvgs/siconfi/actions/workflows/dbt.yml)
+
 Pipeline de engenharia de dados que coleta relatórios fiscais do Tesouro Nacional (Siconfi) e responde, em um painel:
 
 1. Quanto cada estado arrecada por habitante?
@@ -20,7 +22,7 @@ API Siconfi → Python → Cloud Storage (bruto) → BigQuery → dbt (bronze, s
 
 O IPCA (IBGE) entra como *seed* do dbt para corrigir os valores pela inflação.
 
-Orquestração com Airflow (Docker) e testes do dbt no GitHub Actions.
+Testes do dbt no GitHub Actions, a cada pull request. Orquestração com Airflow (Docker).
 
 ## Status
 
@@ -33,7 +35,7 @@ Orquestração com Airflow (Docker) e testes do dbt no GitHub Actions.
 | 4 | BigQuery (bronze) | ✅ |
 | 5 | dbt (silver e gold, com testes) | ✅ |
 | 6 | Airflow em Docker | ⏳ |
-| 7 | GitHub Actions | ⏳ |
+| 7 | GitHub Actions | ✅ |
 | 8 | Painel no Data Studio | ✅ |
 
 ## Estrutura do repositório
@@ -48,12 +50,14 @@ bigquery/
   schemas/          schemas das tabelas bronze (tipos e descrições)
   validacao_bronze.sql  consultas de conferência da bronze
 dbt/                projeto dbt (camadas silver e gold)
+  ci/profiles.yml   conexão usada no GitHub Actions (sem segredo)
   models/silver/    dados limpos: entes_ano, receitas, despesas_saude_educacao
   models/gold/      indicadores_ente_ano e referencias_ano (as tabelas do painel)
   seeds/            ipca_anual.csv (índice médio de cada ano)
   macros/           generate_schema_name (datasets chamados silver e gold)
   tests/            testes escritos à mão
 airflow/dags/       DAGs do Airflow
+.github/workflows/  dbt.yml: CI do dbt
 docs/               imagens (print do painel)
 data/               dados baixados (fora do Git)
 requirements.txt    dependências Python
@@ -278,6 +282,30 @@ As 12 lacunas atuais, todas da fonte:
 
 A instalação inicial trouxe por engano uma versão beta do dbt, que incluía o pacote `dbt-state`. Esse pacote liga um serviço em nuvem da dbt Labs, que exige conta e pode ser cobrado, e ele pula modelos que considera inalterados. O pacote foi removido, e o projeto roda só com o BigQuery. As versões estáveis estão fixadas no `requirements.txt`.
 
+## Integração contínua (Etapa 7)
+
+A cada pull request, e a cada mudança em `dbt/` na `main`, o GitHub Actions roda o `dbt build` completo no BigQuery: modelos e testes. Um ❌ **bloqueia o merge**.
+
+```
+GitHub Actions ──token OIDC──► Workload Identity Federation ──► conta siconfi-ci ──► dbt build --target ci
+                (assinado       (aceita só o repositório         (lê a bronze, escreve
+                 pelo GitHub)    kvgs/siconfi)                    só em ci_silver e ci_gold)
+```
+
+| Decisão | Por quê |
+|---|---|
+| **Sem chave de conta de serviço** (Workload Identity Federation) | o GitHub prova a origem com um token assinado e recebe uma credencial que vale cerca de 1 hora. Não existe chave para vazar, nem para guardar nos Secrets |
+| Regra do provider: `assertion.repository == 'kvgs/siconfi'` | o mesmo workflow copiado para outro repositório não recebe acesso |
+| Conta `siconfi-ci` com o mínimo de permissão | `jobUser` no projeto, `dataViewer` só na `bronze`, `dataEditor` só em `ci_silver` e `ci_gold`. Ela não consegue alterar nem apagar as tabelas do painel |
+| Target `ci` com prefixo `ci_` (macro `generate_schema_name`) | o CI testa em datasets separados; os modelos não mudam |
+| Tabelas do CI expiram em 7 dias | não acumulam armazenamento |
+| `profiles.yml` do CI versionado (`dbt/ci/`) | ele não tem segredo: `method: oauth` usa a credencial temporária do ambiente |
+| Regra `proteger-main` | a `main` só recebe mudanças por pull request com o check `dbt-build` verde. Sem *force push* e sem exclusão |
+
+Custo: cada execução lê cerca de 1,6 GB da bronze, dentro do 1 TB gratuito mensal do BigQuery.
+
+Testado de propósito: um PR que exigia 28 estados por ano falhou em `vinte_e_sete_estados_por_ano` (11 linhas, uma por ano) e ficou bloqueado.
+
 ## Painel (Etapa 8)
 
 [Painel público no Data Studio](https://datastudio.google.com/reporting/e558b1a6-2a49-4723-8e86-c9222878e2de/page/rhDFG), lido direto das tabelas da gold.
@@ -324,6 +352,9 @@ python ingestion/ipca.py
 # dbt: seed, silver, gold e testes (requer ~/.dbt/profiles.yml com o profile "siconfi")
 dbt debug --project-dir dbt
 dbt build --project-dir dbt
+
+# o mesmo build do CI, gravando em ci_silver / ci_gold
+dbt build --project-dir dbt --profiles-dir dbt/ci
 ```
 
 As próximas etapas serão documentadas ao serem concluídas.
