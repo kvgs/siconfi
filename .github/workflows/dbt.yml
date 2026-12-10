@@ -10,11 +10,7 @@ on:
       - "dbt/**"
       - "requirements.txt"
       - ".github/workflows/dbt.yml"
-  pull_request:
-    paths:
-      - "dbt/**"
-      - "requirements.txt"
-      - ".github/workflows/dbt.yml"
+  pull_request: # todo PR roda o CI: a regra da main exige este check em qualquer PR
   workflow_dispatch: # botão "Run workflow" para rodar à mão
 
 permissions:
